@@ -1,11 +1,11 @@
 # PHIẾU NỘP BÀI – HACKATHON 01
 
 - **Mã đề:** 06
-- **Họ và tên:**:Huỳnh La Tiến Lộc
+- **Họ và tên:** Huỳnh La Tiến Lộc
 - **Lớp:** KS24_CNTT1_HCM
-- **Link repository GitHub:**
-- **Hệ điều hành:** (Windows / macOS): Window
-- **Phiên bản Java, Node.js:**Java 17, Node v24.15.0, Git 2.55.0, MySQL Server 9.
+- **Link repository GitHub:** https://github.com/lochuynh22/HuynhLaTienLoc_KS24_CNTT1_HCM_AIDD_Hackathon01_De06
+- **Hệ điều hành:** Windows
+- **Phiên bản Java, Node.js:** Java 17, Node v24.15.0, Git 2.55.0, MySQL Server 9.7
 
 ---
 
@@ -172,7 +172,9 @@ curl.exe -s -w " | HTTP:%{http_code}\n" "http://localhost:8080/api/reports/month
 Dán kết quả `git log --oneline`, `git diff --stat <commit đầu> HEAD`, `git status` và `npm run build` (trong `frontend/`). Ghi 1–2 câu nhận xét: có tệp nào bị sửa ngoài phạm vi không.
 
 ```text
-=== git log --oneline (trước commit cập nhật cuối submission.md) ===
+=== git log --oneline (trước commit chốt submission.md) ===
+bf3dd2d changejavaversion
+2523d50 docs: update submission evidence and diff stat after fixes
 2329a85 fix: resolve favicon 404, overflow guards, extension rule, and spec typo
 79e7101 first commit
 2556829 docs: complete submission evidence and agent diff review
@@ -198,8 +200,8 @@ b203e34 feat: fix pagination, add carType filter and car pickup
  cargo-rental/frontend/src/App.jsx                  | 276 +++++++++++++++++++-
  cargo-rental/frontend/src/api/bookingsApi.js       |  41 ++-
  cargo-rental/frontend/src/styles.css               |   7 +
- submission.md                                      | 161 ++++++++++--
- 16 files changed, 1077 insertions(+), 28 deletions(-)
+ submission.md                                      | 176 +++++++++++--
+ 16 files changed, 1091 insertions(+), 29 deletions(-)
 
 === npm run build (trong cargo-rental/frontend/) ===
 > cargo-frontend@1.0.0 build
@@ -213,7 +215,7 @@ computing gzip size...
 dist/index.html                   0.45 kB │ gzip:  0.30 kB
 dist/assets/index-BqY_I6R4.css    1.48 kB │ gzip:  0.64 kB
 dist/assets/index-BhWpQxXG.js   152.78 kB │ gzip: 49.00 kB
-✓ built in 378ms
+✓ built in 362ms
 
 === git status (sau khi commit submission.md) ===
 nothing to commit, working tree clean
