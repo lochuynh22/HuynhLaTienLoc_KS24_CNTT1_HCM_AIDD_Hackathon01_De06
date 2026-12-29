@@ -173,6 +173,8 @@ Dán kết quả `git log --oneline`, `git diff --stat <commit đầu> HEAD`, `g
 
 ```text
 === git log --oneline (trước commit chốt submission.md) ===
+cd6021f fix: polish responsive layout, action panel, empty state, and banner UX
+10758e2 docs: fill GitHub repo link and latest git log in submission.md
 bf3dd2d changejavaversion
 2523d50 docs: update submission evidence and diff stat after fixes
 2329a85 fix: resolve favicon 404, overflow guards, extension rule, and spec typo
@@ -186,22 +188,22 @@ b203e34 feat: fix pagination, add carType filter and car pickup
 
 === git diff --stat 395ab99 HEAD (toàn bộ thay đổi so với starter-kit gốc) ===
  README.md                                          |   1 +
- cargo-rental/AGENTS.md                             |  35 +++
- .../com/cargo/controller/BookingController.java    |  33 ++-
+ cargo-rental/AGENTS.md                             |  35 ++
+ .../com/cargo/controller/BookingController.java    |  33 +-
  .../com/cargo/controller/ReportController.java     |  23 ++
  .../java/com/cargo/dto/ExtendBookingRequest.java   |  10 +
  .../java/com/cargo/dto/ReturnBookingRequest.java   |  14 +
- .../java/com/cargo/model/BookingExtension.java     |  51 ++++
+ .../java/com/cargo/model/BookingExtension.java     |  51 +++
  .../repository/BookingExtensionRepository.java     |   9 +
- .../java/com/cargo/service/BookingService.java     | 285 ++++++++++++++++++++-
- cargo-rental/docs/plan.md                          |  50 ++++
- cargo-rental/docs/spec.md                          | 108 ++++++++
+ .../java/com/cargo/service/BookingService.java     | 285 ++++++++++++++-
+ cargo-rental/docs/plan.md                          |  50 +++
+ cargo-rental/docs/spec.md                          | 108 ++++++
  cargo-rental/frontend/index.html                   |   1 +
- cargo-rental/frontend/src/App.jsx                  | 276 +++++++++++++++++++-
+ cargo-rental/frontend/src/App.jsx                  | 406 +++++++++++++++++++--
  cargo-rental/frontend/src/api/bookingsApi.js       |  41 ++-
- cargo-rental/frontend/src/styles.css               |   7 +
- submission.md                                      | 176 +++++++++++--
- 16 files changed, 1091 insertions(+), 29 deletions(-)
+ cargo-rental/frontend/src/styles.css               |  77 +++-
+ submission.md                                      | 180 ++++++++-
+ 16 files changed, 1267 insertions(+), 57 deletions(-)
 
 === npm run build (trong cargo-rental/frontend/) ===
 > cargo-frontend@1.0.0 build
@@ -213,9 +215,9 @@ transforming...
 rendering chunks...
 computing gzip size...
 dist/index.html                   0.45 kB │ gzip:  0.30 kB
-dist/assets/index-BqY_I6R4.css    1.48 kB │ gzip:  0.64 kB
-dist/assets/index-BhWpQxXG.js   152.78 kB │ gzip: 49.00 kB
-✓ built in 362ms
+dist/assets/index-Cd8OtGYH.css    2.30 kB │ gzip:  0.86 kB
+dist/assets/index-D5iyWXrg.js   154.74 kB │ gzip: 49.62 kB
+✓ built in 393ms
 
 === git status (sau khi commit submission.md) ===
 nothing to commit, working tree clean
