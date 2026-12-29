@@ -127,7 +127,12 @@ curl.exe -s -w " | HTTP:%{http_code}\n" "http://localhost:8080/api/reports/month
 curl.exe -s -w " | HTTP:%{http_code}\n" "http://localhost:8080/api/reports/monthly?month=2026-01"
 curl.exe -s -w " | HTTP:%{http_code}\n" "http://localhost:8080/api/reports/monthly?month=2026-13"
 curl.exe -s -w " | HTTP:%{http_code}\n" "http://localhost:8080/api/reports/monthly?month=11-2026"
-# Trên giao diện http://localhost:5173: trả xe #7 (kmDriven=1500, returnTime="11:00") và xem báo cáo tháng 2026-12, 2026-11.
+curl.exe -s -w " | HTTP:%{http_code}\n" -X POST http://localhost:8080/api/bookings/6/return -H "Content-Type: application/json" -d "{\"kmDriven\":2000000000,\"returnTime\":\"10:00\"}"
+# Kiểm chứng cộng doanh thu tháng > 2,1 tỷ (trên dữ liệu mới nạp lại từ init.sql, trả #7 với 500000 km và #9 với 450000 km):
+curl.exe -s -w " | HTTP:%{http_code}\n" -X POST http://localhost:8080/api/bookings/7/return -H "Content-Type: application/json" -d "{\"kmDriven\":500000,\"returnTime\":\"10:00\"}"
+curl.exe -s -w " | HTTP:%{http_code}\n" -X POST http://localhost:8080/api/bookings/9/return -H "Content-Type: application/json" -d "{\"kmDriven\":450000,\"returnTime\":\"10:00\"}"
+curl.exe -s -w " | HTTP:%{http_code}\n" "http://localhost:8080/api/reports/monthly?month=2026-12"
+# Trên giao diện http://localhost:5173: trả xe #7 (kmDriven=1500, returnTime="11:00") và xem báo cáo tháng 2026-12, 2026-11; kiểm tra Console sau khi thêm favicon data URI.
 ```
 
 ```text
@@ -145,7 +150,9 @@ curl.exe -s -w " | HTTP:%{http_code}\n" "http://localhost:8080/api/reports/month
 - Báo cáo tháng 2026-12 (sau khi trả #6, #1, #4, #23) -> HTTP 200: SEDAN (3 đơn, 7.904.000), SUV (3 đơn, 17.176.000), MPV (1 đơn, 8.580.000), totalBookings=7, totalRevenue=33.660.000.
 - Báo cáo tháng 2026-01 (không có đơn) -> HTTP 200: đủ 3 loại SEDAN, SUV, MPV với giá trị 0.
 - Báo cáo tháng 2026-13 và 11-2026 -> HTTP 400: {"error":"month must be in YYYY-MM format"}
-- Giao diện http://localhost:5173: trả xe #7 (1500 km, 11:00) hiển thị "Đã trả xe", Tổng 10.192.000 VND, báo cáo 2026-12 tự cập nhật lên 8 đơn / 43.852.000 VND; xem báo cáo 2026-11 hiển thị 4 đơn / 19.916.000 VND; Console trình duyệt không có lỗi đỏ.
+- Trả xe #6 với kmDriven=2000000000 (vượt giới hạn 32-bit int) -> HTTP 400: {"error":"Calculated fee or totalAmount exceeds integer limit"} (không tràn sang phí âm).
+- Kiểm chứng báo cáo tháng tổng doanh thu > 2,1 tỷ (kiểu long): trả #7 (500.000 km -> totalAmount=2.083.952.000) và #9 (450.000 km -> totalAmount=1.875.640.000), GET /api/reports/monthly?month=2026-12 -> HTTP 200: MPV revenue=3968172000, totalRevenue=3976960000 (không tràn int).
+- Giao diện http://localhost:5173: trả xe #7 (1500 km, 11:00) hiển thị "Đã trả xe", Tổng 10.192.000 VND, báo cáo 2026-12 tự cập nhật lên 8 đơn / 43.852.000 VND; xem báo cáo 2026-11 hiển thị 4 đơn / 19.916.000 VND; Console trình duyệt và Network tab 0 lỗi đỏ (đã hết 404 favicon.ico).
 ```
 
 ---
@@ -165,28 +172,34 @@ curl.exe -s -w " | HTTP:%{http_code}\n" "http://localhost:8080/api/reports/month
 Dán kết quả `git log --oneline`, `git diff --stat <commit đầu> HEAD`, `git status` và `npm run build` (trong `frontend/`). Ghi 1–2 câu nhận xét: có tệp nào bị sửa ngoài phạm vi không.
 
 ```text
-=== git log --oneline (trước commit hoàn thiện submission.md) ===
+=== git log --oneline (trước commit cập nhật cuối submission.md) ===
+2329a85 fix: resolve favicon 404, overflow guards, extension rule, and spec typo
+79e7101 first commit
+2556829 docs: complete submission evidence and agent diff review
 fa56615 feat: implement car return billing, late-hour rule, and monthly report
 58b2dbf feat: implement booking extension fees, history table, and UI
 b203e34 feat: fix pagination, add carType filter and car pickup
 57039f6 docs: add project conventions, spec, and implementation plan
 395ab99 chore: add unmodified starter-kit
 
-=== git diff --stat 395ab99 HEAD (toàn bộ mã nguồn & tài liệu chuẩn bị) ===
+=== git diff --stat 395ab99 HEAD (toàn bộ thay đổi so với starter-kit gốc) ===
+ README.md                                          |   1 +
  cargo-rental/AGENTS.md                             |  35 +++
  .../com/cargo/controller/BookingController.java    |  33 ++-
  .../com/cargo/controller/ReportController.java     |  23 ++
  .../java/com/cargo/dto/ExtendBookingRequest.java   |  10 +
- .../java/com/cargo/dto/ReturnBookingRequest.java   |  14 ++
+ .../java/com/cargo/dto/ReturnBookingRequest.java   |  14 +
  .../java/com/cargo/model/BookingExtension.java     |  51 ++++
  .../repository/BookingExtensionRepository.java     |   9 +
- .../java/com/cargo/service/BookingService.java     | 266 +++++++++++++++++++-
+ .../java/com/cargo/service/BookingService.java     | 285 ++++++++++++++++++++-
  cargo-rental/docs/plan.md                          |  50 ++++
  cargo-rental/docs/spec.md                          | 108 ++++++++
- cargo-rental/frontend/src/App.jsx                  | 276 ++++++++++++++++++++-
+ cargo-rental/frontend/index.html                   |   1 +
+ cargo-rental/frontend/src/App.jsx                  | 276 +++++++++++++++++++-
  cargo-rental/frontend/src/api/bookingsApi.js       |  41 ++-
  cargo-rental/frontend/src/styles.css               |   7 +
- 13 files changed, 911 insertions(+), 12 deletions(-)
+ submission.md                                      | 161 ++++++++++--
+ 16 files changed, 1077 insertions(+), 28 deletions(-)
 
 === npm run build (trong cargo-rental/frontend/) ===
 > cargo-frontend@1.0.0 build
@@ -197,13 +210,13 @@ transforming...
 ✓ 32 modules transformed.
 rendering chunks...
 computing gzip size...
-dist/index.html                   0.41 kB │ gzip:  0.28 kB
+dist/index.html                   0.45 kB │ gzip:  0.30 kB
 dist/assets/index-BqY_I6R4.css    1.48 kB │ gzip:  0.64 kB
 dist/assets/index-BhWpQxXG.js   152.78 kB │ gzip: 49.00 kB
-✓ built in 404ms
+✓ built in 378ms
 
 === git status (sau khi commit submission.md) ===
 nothing to commit, working tree clean
 
-Nhận xét phạm vi sửa: Không có tệp nào bị sửa ngoài phạm vi yêu cầu; sample-agent.diff và database/init.sql giữ nguyên bản gốc; tệp .env và các thư mục build/, .gradle/, node_modules/, dist/ đều được bỏ qua qua .gitignore và không bị commit.
+Nhận xét phạm vi sửa: Không có tệp mã nguồn nào bị sửa ngoài phạm vi yêu cầu (sample-agent.diff và database/init.sql giữ nguyên bản gốc; chỉ có thêm README.md từ lúc khởi tạo repo và submission.md là phiếu nộp bài). Tệp .env và các thư mục build/, .gradle/, node_modules/, dist/ đều được bỏ qua qua .gitignore và không bị commit.
 ```
