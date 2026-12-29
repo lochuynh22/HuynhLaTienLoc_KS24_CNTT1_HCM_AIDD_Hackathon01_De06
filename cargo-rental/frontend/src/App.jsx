@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   createBooking,
   extendBooking,
@@ -46,6 +46,8 @@ export default function App() {
   const [historyModal, setHistoryModal] = useState(null);
   const [reportMonth, setReportMonth] = useState("2026-12");
   const [reportData, setReportData] = useState(null);
+  const actionPanelRef = useRef(null);
+  const historyPanelRef = useRef(null);
 
   async function refreshList(nextFilters = filters) {
     try {
@@ -83,13 +85,27 @@ export default function App() {
     }
   }
 
+  useEffect(() => {
+    if ((extendingId || returningId) && actionPanelRef.current) {
+      actionPanelRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [extendingId, returningId]);
+
+  useEffect(() => {
+    if (historyModal && historyPanelRef.current) {
+      historyPanelRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [historyModal]);
+
   function changeFilter(field, value) {
+    setBanner(null);
     const next = { ...filters, [field]: value, page: 1 };
     setFilters(next);
     refreshList(next);
   }
 
   function goToPage(page) {
+    setBanner(null);
     const next = { ...filters, page };
     setFilters(next);
     refreshList(next);
@@ -97,8 +113,11 @@ export default function App() {
 
   async function handlePickUp(bookingId) {
     try {
-      await pickUpBooking(bookingId);
+      const data = await pickUpBooking(bookingId);
       setBanner({ type: "ok", text: `Đã giao xe cho đơn #${bookingId}` });
+      if (historyModal?.booking?.id === bookingId) {
+        setHistoryModal((prev) => (prev ? { ...prev, booking: data.booking } : null));
+      }
       await refreshList();
     } catch (err) {
       setBanner({ type: "err", text: err.message });
@@ -129,6 +148,8 @@ export default function App() {
   async function handleViewHistory(bookingId) {
     try {
       const data = await fetchBookingDetail(bookingId);
+      setExtendingId(null);
+      setReturningId(null);
       setHistoryModal({ booking: data.booking, history: data.history });
     } catch (err) {
       setBanner({ type: "err", text: err.message });
@@ -153,6 +174,9 @@ export default function App() {
         text: `Đã trả xe đơn #${bookingId} · Phí trễ: ${money(b.lateFee)} · Vượt km: ${money(b.extraKmFee)} · Phí DV: ${money(b.serviceFee)} · Tổng: ${money(b.totalAmount)}`,
       });
       setReturningId(null);
+      if (historyModal?.booking?.id === bookingId) {
+        setHistoryModal((prev) => (prev ? { ...prev, booking: b } : null));
+      }
       await refreshList();
       if (/^\d{4}-\d{2}$/.test(reportMonth)) {
         try {
@@ -169,20 +193,40 @@ export default function App() {
 
   async function handleLoadReport(event) {
     if (event) event.preventDefault();
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(reportMonth)) {
+      setBanner({ type: "err", text: "Vui lòng chọn tháng hợp lệ (YYYY-MM)" });
+      return;
+    }
     try {
       const data = await fetchMonthlyReport(reportMonth);
+      setBanner(null);
       setReportData(data);
     } catch (err) {
       setBanner({ type: "err", text: err.message });
     }
   }
 
+  const activeExtendBooking = bookings.find((b) => b.id === extendingId) || null;
+  const activeReturnBooking = bookings.find((b) => b.id === returningId) || null;
+
   return (
     <div>
       <h1>CarGo</h1>
       <div className="meta">Quản lý thuê xe tự lái · Ngày hệ thống: {today}</div>
 
-      {banner && <div className={`banner ${banner.type}`}>{banner.text}</div>}
+      {banner && (
+        <div className={`banner ${banner.type}`}>
+          <span>{banner.text}</span>
+          <button
+            type="button"
+            className="banner-close"
+            aria-label="Đóng thông báo"
+            onClick={() => setBanner(null)}
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       <div className="card">
         <h3>Tạo đơn thuê xe</h3>
@@ -225,120 +269,162 @@ export default function App() {
             ))}
           </select>
         </div>
-        <table>
-          <thead>
-            <tr>
-              <th>ID</th><th>Xe</th><th>Loại</th><th>Khách</th><th>Thời gian</th><th>Tiền & Chi tiết</th><th>Trạng thái</th><th>Thao tác</th>
-            </tr>
-          </thead>
-          <tbody>
-            {bookings.map((booking) => (
-              <tr key={booking.id}>
-                <td>{booking.id}</td>
-                <td>{booking.car?.name}</td>
-                <td>{booking.car?.carType}</td>
-                <td>{booking.customerName}</td>
-                <td>{booking.startDate} → {booking.endDate}</td>
-                <td>
-                  <div>{money(booking.rentalFee + booking.extensionFee)}</div>
-                  {booking.extensionCount > 0 && (
-                    <div className="sub-meta">Gia hạn {booking.extensionCount} lần (+{money(booking.extensionFee)})</div>
-                  )}
-                  {booking.status === "RETURNED" && (
-                    <div className="sub-meta">
-                      Trả: {booking.returnedDate} {booking.returnTime} · {booking.kmDriven} km · Trễ: {money(booking.lateFee)} · Vượt km: {money(booking.extraKmFee)} · DV: {money(booking.serviceFee)} · <strong>Tổng: {money(booking.totalAmount)}</strong>
-                    </div>
-                  )}
-                </td>
-                <td>{STATUS_LABELS[booking.status] || booking.status}</td>
-                <td className="actions-cell">
-                  {booking.status === "BOOKED" && (
-                    <button type="button" onClick={() => handlePickUp(booking.id)}>
-                      Giao xe
-                    </button>
-                  )}
-                  {(booking.status === "BOOKED" || booking.status === "ON_TRIP") && (
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={() => {
-                        setReturningId(null);
-                        setExtendingId(extendingId === booking.id ? null : booking.id);
-                        setExtraDaysInput("1");
-                      }}
-                    >
-                      Gia hạn
-                    </button>
-                  )}
-                  {booking.status === "ON_TRIP" && (
-                    <button
-                      type="button"
-                      className="warn"
-                      onClick={() => {
-                        setExtendingId(null);
-                        setReturningId(returningId === booking.id ? null : booking.id);
-                        setReturnForm({ kmDriven: "", returnTime: "10:00" });
-                      }}
-                    >
-                      Trả xe
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => handleViewHistory(booking.id)}
-                  >
-                    Lịch sử
-                  </button>
-                  {extendingId === booking.id && (
-                    <form className="inline-form" onSubmit={(e) => handleExtendSubmit(e, booking.id)}>
-                      <input
-                        type="number"
-                        min="1"
-                        max="10"
-                        value={extraDaysInput}
-                        onChange={(e) => setExtraDaysInput(e.target.value)}
-                        style={{ width: "68px" }}
-                      />
-                      <button type="submit">Xác nhận</button>
-                    </form>
-                  )}
-                  {returningId === booking.id && (
-                    <form className="inline-form" onSubmit={(e) => handleReturnSubmit(e, booking.id)}>
-                      <input
-                        type="number"
-                        min="0"
-                        placeholder="Số km"
-                        value={returnForm.kmDriven}
-                        onChange={(e) => setReturnForm({ ...returnForm, kmDriven: e.target.value })}
-                        style={{ width: "86px" }}
-                      />
-                      <input
-                        type="text"
-                        placeholder="HH:mm"
-                        value={returnForm.returnTime}
-                        onChange={(e) => setReturnForm({ ...returnForm, returnTime: e.target.value })}
-                        style={{ width: "74px" }}
-                      />
-                      <button type="submit">Xác nhận trả</button>
-                    </form>
-                  )}
-                </td>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th><th>Xe</th><th>Loại</th><th>Khách</th><th>Thời gian</th><th>Tiền & Chi tiết</th><th>Trạng thái</th><th>Thao tác</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {bookings.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="empty-cell">Không có đơn thuê xe phù hợp.</td>
+                </tr>
+              ) : (
+                bookings.map((booking) => (
+                  <tr key={booking.id}>
+                    <td>{booking.id}</td>
+                    <td>{booking.car?.name}</td>
+                    <td>{booking.car?.carType}</td>
+                    <td>{booking.customerName}</td>
+                    <td className="nowrap">{booking.startDate} → {booking.endDate}</td>
+                    <td>
+                      <div className="nowrap">{money(booking.rentalFee + booking.extensionFee)}</div>
+                      {booking.extensionCount > 0 && (
+                        <div className="sub-meta">Gia hạn {booking.extensionCount} lần (+{money(booking.extensionFee)})</div>
+                      )}
+                      {booking.status === "RETURNED" && (
+                        <div className="sub-meta">
+                          Trả: {booking.returnedDate} {booking.returnTime} · {booking.kmDriven} km · Trễ: {money(booking.lateFee)} · Vượt km: {money(booking.extraKmFee)} · DV: {money(booking.serviceFee)} · <strong>Tổng: {money(booking.totalAmount)}</strong>
+                        </div>
+                      )}
+                    </td>
+                    <td className="nowrap">{STATUS_LABELS[booking.status] || booking.status}</td>
+                    <td>
+                      <div className="actions-wrap">
+                        {booking.status === "BOOKED" && (
+                          <button type="button" onClick={() => handlePickUp(booking.id)}>
+                            Giao xe
+                          </button>
+                        )}
+                        {(booking.status === "BOOKED" || booking.status === "ON_TRIP") && (
+                          <button
+                            type="button"
+                            className="secondary"
+                            onClick={() => {
+                              setReturningId(null);
+                              setExtendingId(extendingId === booking.id ? null : booking.id);
+                              setExtraDaysInput("1");
+                            }}
+                          >
+                            Gia hạn
+                          </button>
+                        )}
+                        {booking.status === "ON_TRIP" && (
+                          <button
+                            type="button"
+                            className="warn"
+                            onClick={() => {
+                              setExtendingId(null);
+                              setReturningId(returningId === booking.id ? null : booking.id);
+                              setReturnForm({ kmDriven: "", returnTime: "10:00" });
+                            }}
+                          >
+                            Trả xe
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="secondary"
+                          onClick={() => handleViewHistory(booking.id)}
+                        >
+                          Lịch sử
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {activeExtendBooking && (
+          <form
+            ref={actionPanelRef}
+            className="action-panel"
+            onSubmit={(e) => handleExtendSubmit(e, activeExtendBooking.id)}
+          >
+            <strong>Gia hạn đơn #{activeExtendBooking.id}</strong> ({activeExtendBooking.car?.name} · Hạn hiện tại: {activeExtendBooking.endDate})
+            <div className="action-panel-fields">
+              <label>
+                Số ngày thêm (1–10)
+                <input
+                  type="number"
+                  min="1"
+                  max="10"
+                  value={extraDaysInput}
+                  onChange={(e) => setExtraDaysInput(e.target.value)}
+                  style={{ width: "80px" }}
+                />
+              </label>
+              <button type="submit">Xác nhận</button>
+              <button type="button" className="secondary" onClick={() => setExtendingId(null)}>
+                Huỷ
+              </button>
+            </div>
+          </form>
+        )}
+
+        {activeReturnBooking && (
+          <form
+            ref={actionPanelRef}
+            className="action-panel"
+            onSubmit={(e) => handleReturnSubmit(e, activeReturnBooking.id)}
+          >
+            <strong>Trả xe đơn #{activeReturnBooking.id}</strong> ({activeReturnBooking.car?.name} · Hạn trả: {activeReturnBooking.endDate} 18:00)
+            <div className="action-panel-fields">
+              <label>
+                Số km đã chạy
+                <input
+                  type="number"
+                  min="0"
+                  placeholder="VD: 1029"
+                  value={returnForm.kmDriven}
+                  onChange={(e) => setReturnForm({ ...returnForm, kmDriven: e.target.value })}
+                  style={{ width: "110px" }}
+                />
+              </label>
+              <label>
+                Giờ trả (HH:mm)
+                <input
+                  type="text"
+                  placeholder="HH:mm"
+                  value={returnForm.returnTime}
+                  onChange={(e) => setReturnForm({ ...returnForm, returnTime: e.target.value })}
+                  style={{ width: "90px" }}
+                />
+              </label>
+              <button type="submit" className="warn">Xác nhận trả</button>
+              <button type="button" className="secondary" onClick={() => setReturningId(null)}>
+                Huỷ
+              </button>
+            </div>
+          </form>
+        )}
+
         <div className="pager">
-          <button disabled={pageInfo.page <= 1} onClick={() => goToPage(pageInfo.page - 1)}>Trang trước</button>
+          <button disabled={pageInfo.page <= 1 || pageInfo.totalPages === 0} onClick={() => goToPage(pageInfo.page - 1)}>Trang trước</button>
           <span>
-            Trang {pageInfo.page} / {pageInfo.totalPages} · {pageInfo.totalItems} đơn
+            Trang {pageInfo.totalPages === 0 ? 0 : pageInfo.page} / {pageInfo.totalPages} · {pageInfo.totalItems} đơn
           </span>
           <button disabled={pageInfo.page >= pageInfo.totalPages} onClick={() => goToPage(pageInfo.page + 1)}>Trang sau</button>
         </div>
       </div>
 
       {historyModal && (
-        <div className="card">
+        <div ref={historyPanelRef} className="card">
           <div className="card-header">
             <h3>
               Lịch sử gia hạn đơn #{historyModal.booking.id} ({historyModal.booking.car?.name} · {historyModal.booking.customerName})
@@ -351,7 +437,11 @@ export default function App() {
             Số lần gia hạn: {historyModal.booking.extensionCount} · Tổng phí gia hạn: {money(historyModal.booking.extensionFee)}
           </div>
           {historyModal.history.length === 0 ? (
-            <div>Chưa có bản ghi gia hạn nào trong CSDL cho đơn này.</div>
+            <div>
+              {historyModal.booking.extensionCount > 0
+                ? "Đơn mẫu có sẵn từ dữ liệu khởi tạo (chưa có log chi tiết trong bảng lịch sử)."
+                : "Chưa có bản ghi gia hạn nào trong CSDL cho đơn này."}
+            </div>
           ) : (
             <table>
               <thead>
