@@ -1,6 +1,7 @@
 package com.cargo.service;
 
 import com.cargo.dto.CreateBookingRequest;
+import com.cargo.dto.ReturnBookingRequest;
 import com.cargo.exception.ApiException;
 import com.cargo.model.Booking;
 import com.cargo.model.BookingExtension;
@@ -13,8 +14,11 @@ import com.cargo.repository.CarRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.math.BigInteger;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +35,9 @@ public class BookingService {
   public static final int MAX_PICKUP_DELAY_DAYS = 1;
   public static final int MAX_EXTENSION_COUNT = 3;
   public static final int MAX_ADDED_DAYS = 10;
+  public static final int FREE_KM_PER_DAY = 250;
+  public static final int EXTRA_KM_RATE = 4000;
+  public static final String RETURN_DEADLINE_TIME = "18:00";
   private static final List<BookingStatus> HOLDING_STATUSES = List.of(BookingStatus.BOOKED, BookingStatus.ON_TRIP);
 
   private final BookingRepository bookingRepository;
@@ -96,6 +103,31 @@ public class BookingService {
     int value = raw.intValue();
     if (value < 1 || value > MAX_ADDED_DAYS) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "extraDays must be between 1 and " + MAX_ADDED_DAYS);
+    }
+    return value;
+  }
+
+  private int parseKmDriven(JsonNode raw) {
+    if (raw == null || raw.isNull()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "kmDriven is required");
+    }
+    if (!raw.isIntegralNumber() || !raw.canConvertToInt()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "kmDriven must be an integer");
+    }
+    int value = raw.intValue();
+    if (value < 0) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "kmDriven cannot be negative");
+    }
+    return value;
+  }
+
+  private String parseReturnTime(JsonNode raw) {
+    if (raw == null || raw.isNull() || !raw.isTextual()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "returnTime is required in HH:mm format");
+    }
+    String value = raw.asText();
+    if (!value.matches("^([01]\\d|2[0-3]):[0-5]\\d$")) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "returnTime must be HH:mm between 00:00 and 23:59");
     }
     return value;
   }
@@ -267,5 +299,94 @@ public class BookingService {
 
     List<BookingExtension> history = bookingExtensionRepository.findByBookingIdOrderByIdAsc(bookingId);
     return Map.of("booking", saved, "fee", fee, "history", history);
+  }
+
+  @Transactional
+  public Booking returnBooking(Long bookingId, ReturnBookingRequest request) {
+    if (request == null) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Request body is required");
+    }
+    int kmDriven = parseKmDriven(request.getKmDriven());
+    String returnTime = parseReturnTime(request.getReturnTime());
+
+    Booking booking = findBooking(bookingId);
+    if (booking.getStatus() != BookingStatus.ON_TRIP) {
+      throw new ApiException(HttpStatus.CONFLICT, "Only ON_TRIP bookings can be returned");
+    }
+
+    LocalDate today = getToday();
+    long lateDays;
+    if (today.isAfter(booking.getEndDate())) {
+      lateDays = ChronoUnit.DAYS.between(booking.getEndDate(), today);
+    } else if (today.isEqual(booking.getEndDate()) && returnTime.compareTo(RETURN_DEADLINE_TIME) > 0) {
+      // Self-decided rule: returning on endDate after 18:00 counts as 1 late day (free km unchanged).
+      lateDays = 1;
+    } else {
+      lateDays = 0;
+    }
+
+    long lateFeeLong = lateDays * Math.round(booking.getCar().getDailyRate() * 1.5);
+    long rentalDays = ChronoUnit.DAYS.between(booking.getStartDate(), booking.getEndDate()) + 1;
+    long freeKm = rentalDays * FREE_KM_PER_DAY;
+    long extraKm = Math.max(0L, kmDriven - freeKm);
+    long extraKmFeeLong = extraKm * EXTRA_KM_RATE;
+
+    long subtotal = (long) booking.getRentalFee() + booking.getExtensionFee() + lateFeeLong + extraKmFeeLong;
+    long serviceFeeLong = ((subtotal * 4L) / 100_000L) * 1_000L;
+    long totalAmountLong = subtotal + serviceFeeLong;
+
+    booking.setLateFee((int) lateFeeLong);
+    booking.setKmDriven(kmDriven);
+    booking.setExtraKmFee((int) extraKmFeeLong);
+    booking.setServiceFee((int) serviceFeeLong);
+    booking.setTotalAmount((int) totalAmountLong);
+    booking.setReturnTime(returnTime);
+    booking.setReturnedDate(today);
+    booking.setStatus(BookingStatus.RETURNED);
+    return bookingRepository.save(booking);
+  }
+
+  public Map<String, Object> getMonthlyReport(String rawMonth) {
+    if (rawMonth == null || !rawMonth.matches("^\\d{4}-(0[1-9]|1[0-2])$")) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "month must be in YYYY-MM format");
+    }
+    YearMonth targetMonth = YearMonth.parse(rawMonth);
+
+    Map<CarType, Integer> countByType = new EnumMap<>(CarType.class);
+    Map<CarType, Integer> revenueByType = new EnumMap<>(CarType.class);
+    for (CarType type : CarType.values()) {
+      countByType.put(type, 0);
+      revenueByType.put(type, 0);
+    }
+
+    int totalBookings = 0;
+    int totalRevenue = 0;
+    for (Booking booking : bookingRepository.findAllByOrderByIdAsc()) {
+      if (booking.getStatus() == BookingStatus.RETURNED
+          && booking.getReturnedDate() != null
+          && YearMonth.from(booking.getReturnedDate()).equals(targetMonth)) {
+        CarType type = booking.getCar().getCarType();
+        countByType.put(type, countByType.get(type) + 1);
+        revenueByType.put(type, revenueByType.get(type) + booking.getTotalAmount());
+        totalBookings += 1;
+        totalRevenue += booking.getTotalAmount();
+      }
+    }
+
+    List<Map<String, Object>> byCarType = new ArrayList<>();
+    for (CarType type : CarType.values()) {
+      Map<String, Object> row = new LinkedHashMap<>();
+      row.put("carType", type.name());
+      row.put("bookingCount", countByType.get(type));
+      row.put("revenue", revenueByType.get(type));
+      byCarType.add(row);
+    }
+
+    Map<String, Object> result = new LinkedHashMap<>();
+    result.put("month", rawMonth);
+    result.put("byCarType", byCarType);
+    result.put("totalBookings", totalBookings);
+    result.put("totalRevenue", totalRevenue);
+    return result;
   }
 }

@@ -6,7 +6,9 @@ import {
   fetchBookings,
   fetchCars,
   fetchHealth,
+  fetchMonthlyReport,
   pickUpBooking,
+  returnBooking,
 } from "./api/bookingsApi";
 
 const INITIAL_FORM = {
@@ -39,7 +41,11 @@ export default function App() {
   const [banner, setBanner] = useState(null);
   const [extendingId, setExtendingId] = useState(null);
   const [extraDaysInput, setExtraDaysInput] = useState("1");
+  const [returningId, setReturningId] = useState(null);
+  const [returnForm, setReturnForm] = useState({ kmDriven: "", returnTime: "10:00" });
   const [historyModal, setHistoryModal] = useState(null);
+  const [reportMonth, setReportMonth] = useState("2026-12");
+  const [reportData, setReportData] = useState(null);
 
   async function refreshList(nextFilters = filters) {
     try {
@@ -59,6 +65,9 @@ export default function App() {
     refreshList();
     fetchCars()
       .then((data) => setCars(data.cars))
+      .catch((err) => setBanner({ type: "err", text: err.message }));
+    fetchMonthlyReport("2026-12")
+      .then((data) => setReportData(data))
       .catch((err) => setBanner({ type: "err", text: err.message }));
   }, []);
 
@@ -126,6 +135,48 @@ export default function App() {
     }
   }
 
+  async function handleReturnSubmit(event, bookingId) {
+    event.preventDefault();
+    const km = Number(returnForm.kmDriven);
+    if (returnForm.kmDriven === "" || !Number.isInteger(km) || km < 0) {
+      setBanner({ type: "err", text: "Số km đã chạy phải là số nguyên >= 0" });
+      return;
+    }
+    try {
+      const data = await returnBooking(bookingId, {
+        kmDriven: km,
+        returnTime: returnForm.returnTime,
+      });
+      const b = data.booking;
+      setBanner({
+        type: "ok",
+        text: `Đã trả xe đơn #${bookingId} · Phí trễ: ${money(b.lateFee)} · Vượt km: ${money(b.extraKmFee)} · Phí DV: ${money(b.serviceFee)} · Tổng: ${money(b.totalAmount)}`,
+      });
+      setReturningId(null);
+      await refreshList();
+      if (/^\d{4}-\d{2}$/.test(reportMonth)) {
+        try {
+          const nextReport = await fetchMonthlyReport(reportMonth);
+          setReportData(nextReport);
+        } catch {
+          // Keep return confirmation banner intact if report refresh fails
+        }
+      }
+    } catch (err) {
+      setBanner({ type: "err", text: err.message });
+    }
+  }
+
+  async function handleLoadReport(event) {
+    if (event) event.preventDefault();
+    try {
+      const data = await fetchMonthlyReport(reportMonth);
+      setReportData(data);
+    } catch (err) {
+      setBanner({ type: "err", text: err.message });
+    }
+  }
+
   return (
     <div>
       <h1>CarGo</h1>
@@ -177,7 +228,7 @@ export default function App() {
         <table>
           <thead>
             <tr>
-              <th>ID</th><th>Xe</th><th>Loại</th><th>Khách</th><th>Thời gian</th><th>Tiền thuê + gia hạn</th><th>Trạng thái</th><th>Thao tác</th>
+              <th>ID</th><th>Xe</th><th>Loại</th><th>Khách</th><th>Thời gian</th><th>Tiền & Chi tiết</th><th>Trạng thái</th><th>Thao tác</th>
             </tr>
           </thead>
           <tbody>
@@ -189,9 +240,14 @@ export default function App() {
                 <td>{booking.customerName}</td>
                 <td>{booking.startDate} → {booking.endDate}</td>
                 <td>
-                  {booking.rentalFee ? money(booking.rentalFee + booking.extensionFee) : money(0)}
+                  <div>{money(booking.rentalFee + booking.extensionFee)}</div>
                   {booking.extensionCount > 0 && (
-                    <div className="sub-meta">Đã gia hạn {booking.extensionCount} lần</div>
+                    <div className="sub-meta">Gia hạn {booking.extensionCount} lần (+{money(booking.extensionFee)})</div>
+                  )}
+                  {booking.status === "RETURNED" && (
+                    <div className="sub-meta">
+                      Trả: {booking.returnedDate} {booking.returnTime} · {booking.kmDriven} km · Trễ: {money(booking.lateFee)} · Vượt km: {money(booking.extraKmFee)} · DV: {money(booking.serviceFee)} · <strong>Tổng: {money(booking.totalAmount)}</strong>
+                    </div>
                   )}
                 </td>
                 <td>{STATUS_LABELS[booking.status] || booking.status}</td>
@@ -206,11 +262,25 @@ export default function App() {
                       type="button"
                       className="secondary"
                       onClick={() => {
+                        setReturningId(null);
                         setExtendingId(extendingId === booking.id ? null : booking.id);
                         setExtraDaysInput("1");
                       }}
                     >
                       Gia hạn
+                    </button>
+                  )}
+                  {booking.status === "ON_TRIP" && (
+                    <button
+                      type="button"
+                      className="warn"
+                      onClick={() => {
+                        setExtendingId(null);
+                        setReturningId(returningId === booking.id ? null : booking.id);
+                        setReturnForm({ kmDriven: "", returnTime: "10:00" });
+                      }}
+                    >
+                      Trả xe
                     </button>
                   )}
                   <button
@@ -231,6 +301,26 @@ export default function App() {
                         style={{ width: "68px" }}
                       />
                       <button type="submit">Xác nhận</button>
+                    </form>
+                  )}
+                  {returningId === booking.id && (
+                    <form className="inline-form" onSubmit={(e) => handleReturnSubmit(e, booking.id)}>
+                      <input
+                        type="number"
+                        min="0"
+                        placeholder="Số km"
+                        value={returnForm.kmDriven}
+                        onChange={(e) => setReturnForm({ ...returnForm, kmDriven: e.target.value })}
+                        style={{ width: "86px" }}
+                      />
+                      <input
+                        type="text"
+                        placeholder="HH:mm"
+                        value={returnForm.returnTime}
+                        onChange={(e) => setReturnForm({ ...returnForm, returnTime: e.target.value })}
+                        style={{ width: "74px" }}
+                      />
+                      <button type="submit">Xác nhận trả</button>
                     </form>
                   )}
                 </td>
@@ -285,6 +375,41 @@ export default function App() {
           )}
         </div>
       )}
+
+      <div className="card">
+        <h3>Báo cáo doanh thu tháng</h3>
+        <form className="filter-row" onSubmit={handleLoadReport}>
+          <input
+            type="month"
+            value={reportMonth}
+            onChange={(e) => setReportMonth(e.target.value)}
+          />
+          <button type="submit">Xem báo cáo</button>
+        </form>
+        {reportData && (
+          <table>
+            <thead>
+              <tr>
+                <th>Loại xe</th><th>Số đơn đã trả</th><th>Doanh thu</th>
+              </tr>
+            </thead>
+            <tbody>
+              {reportData.byCarType.map((row) => (
+                <tr key={row.carType}>
+                  <td>{row.carType}</td>
+                  <td>{row.bookingCount}</td>
+                  <td>{money(row.revenue)}</td>
+                </tr>
+              ))}
+              <tr className="total-row">
+                <td>Tổng cộng ({reportData.month})</td>
+                <td>{reportData.totalBookings}</td>
+                <td>{money(reportData.totalRevenue)}</td>
+              </tr>
+            </tbody>
+          </table>
+        )}
+      </div>
     </div>
   );
 }
