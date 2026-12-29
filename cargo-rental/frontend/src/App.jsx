@@ -46,6 +46,9 @@ export default function App() {
   const [historyModal, setHistoryModal] = useState(null);
   const [reportMonth, setReportMonth] = useState("2026-12");
   const [reportData, setReportData] = useState(null);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportAnimKey, setReportAnimKey] = useState(0);
+  const reportRequestRef = useRef(0);
   const actionPanelRef = useRef(null);
   const historyPanelRef = useRef(null);
 
@@ -63,14 +66,42 @@ export default function App() {
     }
   }
 
+  async function loadMonthlyReport(month, { animate = false } = {}) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+      setBanner({ type: "err", text: "Vui lòng chọn tháng hợp lệ (YYYY-MM)" });
+      return;
+    }
+    const reqId = ++reportRequestRef.current;
+    setReportLoading(true);
+    const startTime = Date.now();
+    try {
+      const data = await fetchMonthlyReport(month);
+      if (animate) {
+        const elapsed = Date.now() - startTime;
+        if (elapsed < 220) {
+          await new Promise((resolve) => setTimeout(resolve, 220 - elapsed));
+        }
+      }
+      if (reqId !== reportRequestRef.current) return;
+      setBanner(null);
+      setReportData(data);
+      setReportAnimKey((k) => k + 1);
+    } catch (err) {
+      if (reqId !== reportRequestRef.current) return;
+      setBanner({ type: "err", text: err.message });
+    } finally {
+      if (reqId === reportRequestRef.current) {
+        setReportLoading(false);
+      }
+    }
+  }
+
   useEffect(() => {
     refreshList();
     fetchCars()
       .then((data) => setCars(data.cars))
       .catch((err) => setBanner({ type: "err", text: err.message }));
-    fetchMonthlyReport("2026-12")
-      .then((data) => setReportData(data))
-      .catch((err) => setBanner({ type: "err", text: err.message }));
+    loadMonthlyReport("2026-12");
   }, []);
 
   async function handleCreate(event) {
@@ -179,12 +210,7 @@ export default function App() {
       }
       await refreshList();
       if (/^\d{4}-\d{2}$/.test(reportMonth)) {
-        try {
-          const nextReport = await fetchMonthlyReport(reportMonth);
-          setReportData(nextReport);
-        } catch {
-          // Keep return confirmation banner intact if report refresh fails
-        }
+        await loadMonthlyReport(reportMonth, { animate: true });
       }
     } catch (err) {
       setBanner({ type: "err", text: err.message });
@@ -193,16 +219,14 @@ export default function App() {
 
   async function handleLoadReport(event) {
     if (event) event.preventDefault();
-    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(reportMonth)) {
-      setBanner({ type: "err", text: "Vui lòng chọn tháng hợp lệ (YYYY-MM)" });
-      return;
-    }
-    try {
-      const data = await fetchMonthlyReport(reportMonth);
-      setBanner(null);
-      setReportData(data);
-    } catch (err) {
-      setBanner({ type: "err", text: err.message });
+    await loadMonthlyReport(reportMonth, { animate: true });
+  }
+
+  function handleReportMonthChange(event) {
+    const nextMonth = event.target.value;
+    setReportMonth(nextMonth);
+    if (/^\d{4}-(0[1-9]|1[0-2])$/.test(nextMonth)) {
+      loadMonthlyReport(nextMonth, { animate: true });
     }
   }
 
@@ -468,38 +492,91 @@ export default function App() {
         </div>
       )}
 
-      <div className="card">
-        <h3>Báo cáo doanh thu tháng</h3>
+      <div className="card report-card">
+        <div className="card-header">
+          <h3>Báo cáo doanh thu tháng</h3>
+          {reportData && !reportLoading && (
+            <span className="report-badge">Tháng {reportData.month}</span>
+          )}
+          {reportLoading && (
+            <span className="report-badge loading">Đang đồng bộ...</span>
+          )}
+        </div>
         <form className="filter-row" onSubmit={handleLoadReport}>
           <input
             type="month"
             value={reportMonth}
-            onChange={(e) => setReportMonth(e.target.value)}
+            onChange={handleReportMonthChange}
           />
-          <button type="submit">Xem báo cáo</button>
+          <button type="submit" className="btn-with-spinner" disabled={reportLoading}>
+            {reportLoading && <span className="spinner" aria-hidden="true" />}
+            <span>{reportLoading ? "Đang tải..." : "Xem báo cáo"}</span>
+          </button>
         </form>
-        {reportData && (
-          <table>
-            <thead>
-              <tr>
-                <th>Loại xe</th><th>Số đơn đã trả</th><th>Doanh thu</th>
-              </tr>
-            </thead>
-            <tbody>
-              {reportData.byCarType.map((row) => (
-                <tr key={row.carType}>
-                  <td>{row.carType}</td>
-                  <td>{row.bookingCount}</td>
-                  <td>{money(row.revenue)}</td>
-                </tr>
-              ))}
-              <tr className="total-row">
-                <td>Tổng cộng ({reportData.month})</td>
-                <td>{reportData.totalBookings}</td>
-                <td>{money(reportData.totalRevenue)}</td>
-              </tr>
-            </tbody>
-          </table>
+
+        {reportLoading ? (
+          <div className="report-skeleton" aria-busy="true" aria-label="Đang tải báo cáo">
+            <div className="kpi-grid">
+              <div className="kpi-box skeleton-shimmer" style={{ height: "64px" }} />
+              <div className="kpi-box skeleton-shimmer" style={{ height: "64px" }} />
+            </div>
+            <div className="skeleton-table">
+              <div className="skeleton-row skeleton-shimmer" />
+              <div className="skeleton-row skeleton-shimmer" />
+              <div className="skeleton-row skeleton-shimmer" />
+              <div className="skeleton-row skeleton-shimmer" />
+            </div>
+          </div>
+        ) : (
+          reportData && (
+            <div key={reportAnimKey} className="report-content-enter">
+              <div className="kpi-grid">
+                <div className="kpi-box">
+                  <div className="kpi-label">Tổng đơn đã trả ({reportData.month})</div>
+                  <div className="kpi-value">{reportData.totalBookings} đơn</div>
+                </div>
+                <div className="kpi-box highlight">
+                  <div className="kpi-label">Tổng doanh thu ({reportData.month})</div>
+                  <div className="kpi-value">{money(reportData.totalRevenue)}</div>
+                </div>
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Loại xe</th><th>Số đơn đã trả</th><th>Tỷ trọng doanh thu</th><th>Doanh thu</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {reportData.byCarType.map((row) => {
+                      const pct = reportData.totalRevenue > 0
+                        ? Math.round((row.revenue / reportData.totalRevenue) * 100)
+                        : 0;
+                      return (
+                        <tr key={row.carType}>
+                          <td className="nowrap"><strong>{row.carType}</strong></td>
+                          <td className="nowrap">{row.bookingCount}</td>
+                          <td className="bar-cell">
+                            <div className="bar-track">
+                              <div className="bar-fill" style={{ width: `${pct}%` }} />
+                            </div>
+                            <span className="bar-pct">{pct}%</span>
+                          </td>
+                          <td className="nowrap">{money(row.revenue)}</td>
+                        </tr>
+                      );
+                    })}
+                    <tr className="total-row">
+                      <td>Tổng cộng ({reportData.month})</td>
+                      <td>{reportData.totalBookings}</td>
+                      <td>{reportData.totalRevenue > 0 ? "100%" : "0%"}</td>
+                      <td className="nowrap">{money(reportData.totalRevenue)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )
         )}
       </div>
     </div>
