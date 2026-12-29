@@ -1,6 +1,7 @@
 package com.cargo.controller;
 
 import com.cargo.dto.CreateBookingRequest;
+import com.cargo.dto.ExtendBookingRequest;
 import com.cargo.model.Booking;
 import com.cargo.service.BookingService;
 import java.util.Map;
@@ -26,6 +27,11 @@ public class BookingController {
     return bookingService.listBookings(status, carType, page, size);
   }
 
+  @GetMapping("/{id}")
+  public Map<String, Object> getBookingDetail(@PathVariable Long id) {
+    return bookingService.getBookingDetail(id);
+  }
+
   @PostMapping
   public ResponseEntity<Map<String, Booking>> createBooking(@RequestBody CreateBookingRequest request) {
     Booking created = bookingService.createBooking(request);
@@ -35,5 +41,12 @@ public class BookingController {
   @PostMapping("/{id}/pickup")
   public Map<String, Booking> pickUpCar(@PathVariable Long id) {
     return Map.of("booking", bookingService.pickUpCar(id));
+  }
+
+  @PostMapping("/{id}/extend")
+  public Map<String, Object> extendBooking(
+      @PathVariable Long id,
+      @RequestBody(required = false) ExtendBookingRequest request) {
+    return bookingService.extendBooking(id, request != null ? request.getExtraDays() : null);
   }
 }
