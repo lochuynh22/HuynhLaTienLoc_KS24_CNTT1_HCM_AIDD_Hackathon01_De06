@@ -285,23 +285,25 @@ export default function App() {
                 bookings.map((booking) => (
                   <tr key={booking.id}>
                     <td>{booking.id}</td>
-                    <td>{booking.car?.name}</td>
-                    <td>{booking.car?.carType}</td>
-                    <td>{booking.customerName}</td>
+                    <td className="nowrap">{booking.car?.name}</td>
+                    <td className="nowrap">{booking.car?.carType}</td>
+                    <td className="nowrap">{booking.customerName}</td>
                     <td className="nowrap">{booking.startDate} → {booking.endDate}</td>
                     <td>
-                      <div className="nowrap">{money(booking.rentalFee + booking.extensionFee)}</div>
-                      {booking.extensionCount > 0 && (
-                        <div className="sub-meta">Gia hạn {booking.extensionCount} lần (+{money(booking.extensionFee)})</div>
-                      )}
-                      {booking.status === "RETURNED" && (
-                        <div className="sub-meta">
-                          Trả: {booking.returnedDate} {booking.returnTime} · {booking.kmDriven} km · Trễ: {money(booking.lateFee)} · Vượt km: {money(booking.extraKmFee)} · DV: {money(booking.serviceFee)} · <strong>Tổng: {money(booking.totalAmount)}</strong>
-                        </div>
-                      )}
+                      <div className="detail-col">
+                        <div className="nowrap">{money(booking.rentalFee + booking.extensionFee)}</div>
+                        {booking.extensionCount > 0 && (
+                          <div className="sub-meta">Gia hạn {booking.extensionCount} lần (+{money(booking.extensionFee)})</div>
+                        )}
+                        {booking.status === "RETURNED" && (
+                          <div className="sub-meta">
+                            Trả: {booking.returnedDate} {booking.returnTime} · {booking.kmDriven} km · Trễ: {money(booking.lateFee)} · Vượt km: {money(booking.extraKmFee)} · DV: {money(booking.serviceFee)} · <strong>Tổng: {money(booking.totalAmount)}</strong>
+                          </div>
+                        )}
+                      </div>
                     </td>
                     <td className="nowrap">{STATUS_LABELS[booking.status] || booking.status}</td>
-                    <td>
+                    <td className="actions-col">
                       <div className="actions-wrap">
                         {booking.status === "BOOKED" && (
                           <button type="button" onClick={() => handlePickUp(booking.id)}>
