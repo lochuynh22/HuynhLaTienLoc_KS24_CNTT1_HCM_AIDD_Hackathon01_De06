@@ -213,6 +213,14 @@ public class BookingService {
         .anyMatch(other -> tooClose(start, end, other.getStartDate(), other.getEndDate()));
   }
 
+  private boolean hasExtensionConflict(Long carId, Long bookingId, LocalDate currentEndDate, LocalDate newEndDate) {
+    LocalDate latestAllowedNextStart = newEndDate.plusDays(2);
+    return bookingRepository.findByCarIdAndStatusIn(carId, HOLDING_STATUSES).stream()
+        .filter(other -> !other.getId().equals(bookingId))
+        .filter(other -> other.getStartDate().isAfter(currentEndDate))
+        .anyMatch(other -> other.getStartDate().isBefore(latestAllowedNextStart));
+  }
+
   public Booking createBooking(CreateBookingRequest request) {
     if (request == null || request.getCustomerName() == null || request.getCustomerName().isBlank()) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "customerName is required");
@@ -278,14 +286,18 @@ public class BookingService {
       throw new ApiException(HttpStatus.CONFLICT, "Maximum extension limit (3) reached");
     }
     LocalDate newEndDate = oldEndDate.plusDays(addedDays);
-    if (hasConflict(booking.getCar().getId(), booking.getId(), booking.getStartDate(), newEndDate)) {
+    if (hasExtensionConflict(booking.getCar().getId(), booking.getId(), oldEndDate, newEndDate)) {
       throw new ApiException(HttpStatus.CONFLICT, "Car is booked too close to the new end date (one cleaning day is needed)");
     }
 
     int fee = calculateExtensionFee(booking.getCar().getDailyRate(), addedDays);
+    long newTotalExtensionFee = (long) booking.getExtensionFee() + fee;
+    if (newTotalExtensionFee > Integer.MAX_VALUE) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Total extensionFee exceeds integer limit");
+    }
     booking.setEndDate(newEndDate);
     booking.setExtensionCount(booking.getExtensionCount() + 1);
-    booking.setExtensionFee(booking.getExtensionFee() + fee);
+    booking.setExtensionFee((int) newTotalExtensionFee);
     Booking saved = bookingRepository.save(booking);
 
     BookingExtension extension = new BookingExtension();
@@ -335,6 +347,13 @@ public class BookingService {
     long serviceFeeLong = ((subtotal * 4L) / 100_000L) * 1_000L;
     long totalAmountLong = subtotal + serviceFeeLong;
 
+    if (lateFeeLong > Integer.MAX_VALUE
+        || extraKmFeeLong > Integer.MAX_VALUE
+        || serviceFeeLong > Integer.MAX_VALUE
+        || totalAmountLong > Integer.MAX_VALUE) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Calculated fee or totalAmount exceeds integer limit");
+    }
+
     booking.setLateFee((int) lateFeeLong);
     booking.setKmDriven(kmDriven);
     booking.setExtraKmFee((int) extraKmFeeLong);
@@ -353,14 +372,14 @@ public class BookingService {
     YearMonth targetMonth = YearMonth.parse(rawMonth);
 
     Map<CarType, Integer> countByType = new EnumMap<>(CarType.class);
-    Map<CarType, Integer> revenueByType = new EnumMap<>(CarType.class);
+    Map<CarType, Long> revenueByType = new EnumMap<>(CarType.class);
     for (CarType type : CarType.values()) {
       countByType.put(type, 0);
-      revenueByType.put(type, 0);
+      revenueByType.put(type, 0L);
     }
 
     int totalBookings = 0;
-    int totalRevenue = 0;
+    long totalRevenue = 0L;
     for (Booking booking : bookingRepository.findAllByOrderByIdAsc()) {
       if (booking.getStatus() == BookingStatus.RETURNED
           && booking.getReturnedDate() != null

@@ -76,7 +76,7 @@
      - `lateDays`:
        - Nếu `TODAY > endDate`: `lateDays = TODAY - endDate` (không xét `returnTime`).
        - Nếu `TODAY < endDate`: `lateDays = 0` (không hoàn tiền thuê).
-       - Nếu `TODAY == endDate`: áp dụng **Quy tắc tự quyết** ở mục 3.4 bên dưới.
+       - Nếu `TODAY == endDate`: áp dụng **Quy tắc tự quyết** ở mục 3.3 phần 2 bên dưới.
      - `lateFee = lateDays * (dailyRate * 150 / 100)`.
      - `rentalDays = (endDate - startDate) + 1` (theo `endDate` hiện tại sau gia hạn).
      - `freeKm = rentalDays * 250`.
